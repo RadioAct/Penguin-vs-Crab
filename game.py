@@ -4,6 +4,7 @@ from typing import List, Optional
 from entities import Penguin, Crab, Fortress, Arrow
 from physics import Physics
 from ai import AI
+from rl_ai import RLAI
 
 class Game:
     """Main game logic and state management."""
@@ -27,8 +28,10 @@ class Game:
         # Physics
         self.physics = Physics()
         
-        # AI with higher accuracy for more challenging gameplay
-        self.ai = AI(accuracy=0.8)  # 80% accuracy (was 70%)
+        # AI systems
+        self.ai_type = "rule_based"  # "rule_based" or "rl"
+        self.rule_ai = AI(accuracy=0.8)  # 80% accuracy
+        self.rl_ai = RLAI(model_path="models/rl_ai_model.zip")
         
         # Game entities
         self.setup_entities()
@@ -83,6 +86,16 @@ class Game:
                     self.velocity = min(self.max_velocity, self.velocity + 20)
                 elif event.y < 0:  # Scroll down - decrease velocity
                     self.velocity = max(self.min_velocity, self.velocity - 20)
+            
+            elif event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_t:
+                    # Toggle AI type
+                    if self.ai_type == "rule_based":
+                        self.ai_type = "rl"
+                        print("Switched to RL AI")
+                    else:
+                        self.ai_type = "rule_based"
+                        print("Switched to Rule-based AI")
     
     def update_player_input(self):
         """Update player input."""
@@ -136,17 +149,21 @@ class Game:
     
     def fire_ai_arrow(self):
         """Fire an arrow from the crab (AI controlled)."""
-        # Choose target
-        target_pos, target_rect = self.ai.choose_target(self.penguin, self.penguin_fortress)
+        # Choose target using rule-based AI logic
+        target_pos, target_rect = self.rule_ai.choose_target(self.penguin, self.penguin_fortress)
         
-        # Calculate optimal shot using AI logic
+        # Calculate optimal shot using selected AI type
         crab_pos = (self.crab.x, self.crab.y)
-        angle, velocity = self.ai.calculate_shot(crab_pos, target_pos, target_rect, self.physics)
         
-        # Add small amount of randomness for difficulty
-        import random
-        velocity += random.uniform(-20, 20)  # Small velocity variation
-        angle += random.uniform(-0.1, 0.1)   # Small angle variation
+        if self.ai_type == "rule_based":
+            angle, velocity = self.rule_ai.calculate_shot(crab_pos, target_pos, target_rect, self.physics)
+            # Add small amount of randomness for difficulty
+            import random
+            velocity += random.uniform(-20, 20)  # Small velocity variation
+            angle += random.uniform(-0.1, 0.1)   # Small angle variation
+        else:  # RL AI
+            angle, velocity = self.rl_ai.calculate_shot(crab_pos, target_pos, target_rect, self.physics)
+            # RL AI doesn't need additional randomness as it's already trained
         
         # Create and fire arrow with direct velocity vector
         arrow = Arrow(self.crab.x, self.crab.y, angle, velocity, "ai")
@@ -352,6 +369,18 @@ class Game:
         
         turn_surface = self.font.render(turn_text, True, turn_color)
         self.screen.blit(turn_surface, (self.width // 2 - 50, 50))
+        
+        # Draw AI type indicator
+        ai_text = f"AI: {self.ai_type.replace('_', '-').title()}"
+        if self.ai_type == "rl" and not self.rl_ai.is_trained():
+            ai_text += " (Untrained)"
+        ai_surface = self.small_font.render(ai_text, True, (255, 255, 255))
+        self.screen.blit(ai_surface, (self.width // 2 - 50, 80))
+        
+        # Draw controls hint
+        controls_text = "Press T to toggle AI type"
+        controls_surface = self.small_font.render(controls_text, True, (200, 200, 200))
+        self.screen.blit(controls_surface, (self.width // 2 - 80, 100))
         
         # Draw wind indicator (like Worms)
         if self.current_turn == "player" and not self.game_over:
