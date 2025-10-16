@@ -41,7 +41,7 @@ class Game:
         self.left_mouse_clicked = False
         self.power = 50.0  # Fixed power level
         self.max_power = 100.0
-        self.velocity = 20.0  # Start with minimum height
+        self.velocity = 1000.0  # Start with half the velocity range
         self.min_velocity = 0.0
         self.max_velocity = 2000  # Maximum height = double screen height
         
@@ -57,13 +57,33 @@ class Game:
     
     def setup_entities(self):
         """Initialize game entities."""
-        # Fortresses
-        self.penguin_fortress = Fortress(50, 400, 80, 200, (0, 100, 255))  # Blue
-        self.crab_fortress = Fortress(1070, 400, 80, 200, (255, 100, 100))  # Red
+        import random
         
-        # Characters
-        self.penguin = Penguin(90, 350)  # On left fortress
-        self.crab = Crab(1110, 350)  # On right fortress
+        # Randomize fortress heights between 20% and 50% of screen height
+        min_height_percent = 0.20
+        max_height_percent = 0.50
+        screen_height = self.height
+        
+        # Calculate random heights for both fortresses
+        penguin_height_percent = random.uniform(min_height_percent, max_height_percent)
+        crab_height_percent = random.uniform(min_height_percent, max_height_percent)
+        
+        # Convert to actual pixel heights (minimum 120px, maximum 300px)
+        penguin_fortress_height = max(100, int(penguin_height_percent * screen_height))
+        crab_fortress_height = max(100, int(crab_height_percent * screen_height))
+        
+        # Calculate fortress Y positions (bottom of fortress at ground level)
+        ground_level = 500  # Ground is at y=500
+        penguin_fortress_y = ground_level - penguin_fortress_height
+        crab_fortress_y = ground_level - crab_fortress_height
+        
+        # Fortresses
+        self.penguin_fortress = Fortress(50, penguin_fortress_y, 80, penguin_fortress_height, (0, 100, 255))  # Blue
+        self.crab_fortress = Fortress(1070, crab_fortress_y, 80, crab_fortress_height, (255, 100, 100))  # Red
+        
+        # Characters positioned on top of their fortresses
+        self.penguin = Penguin(90, penguin_fortress_y - 30)  # On left fortress (30px above fortress top)
+        self.crab = Crab(1110, crab_fortress_y - 30)  # On right fortress (30px above fortress top)
     
     def handle_events(self):
         """Handle pygame events."""
@@ -106,19 +126,30 @@ class Game:
         if self.left_mouse_clicked:
             self.fire_player_arrow()
     
+    def calculate_angle_from_mouse(self):
+        """Calculate firing angle based on mouse position with new control scheme."""
+        mouse_y = self.mouse_pos[1]
+        screen_height = self.height
+        
+        # Define the active mouse area (20% to 80% of screen height)
+        min_mouse_y = screen_height * 0.20  # 20% from top
+        max_mouse_y = screen_height * 0.80  # 80% from top
+        
+        # Clamp mouse position to the active area
+        clamped_mouse_y = pygame.math.clamp(mouse_y, min_mouse_y, max_mouse_y)
+        
+        # Calculate normalized position within the active area (0 to 1)
+        normalized = (clamped_mouse_y - min_mouse_y) / (max_mouse_y - min_mouse_y)
+        
+        # Map to full 0-90 degree range (0 to π/2 radians)
+        # Higher mouse position = higher angle (more vertical)
+        angle = normalized * (math.pi / 2)  # 0 to 90 degrees
+        
+        return angle
+
     def fire_player_arrow(self):
         """Fire an arrow from the penguin."""
-        mouse_y = self.mouse_pos[1]
-        ymin = self.height - 100
-        ymax = 100
-        normalized_y = (mouse_y - ymin) / (ymax - ymin)
-        
-        # Calculate angle based on mouse position and power
-        angle_range = math.pi / 2  # ±60 degrees max
-        final_angle = normalized_y * angle_range  # Mouse controls angle
-                    
-        # Clamp angle to reasonable range
-        final_angle = pygame.math.clamp(final_angle, -89, 89)
+        final_angle = self.calculate_angle_from_mouse()
         
         # Calculate trajectory line that stops at objects or screen boundaries
         trajectory = self.calculate_trajectory_line(
@@ -290,17 +321,7 @@ class Game:
         """Draw user interface elements."""
         if self.current_turn == "player" and not self.game_over:
 
-            mouse_y = self.mouse_pos[1]
-            ymin = self.height - 100
-            ymax = 100
-            normalized_y = (mouse_y - ymin) / (ymax - ymin)
-            
-            # Calculate angle based on mouse position and power
-            angle_range = math.pi / 2  # ±60 degrees max
-            final_angle = normalized_y * angle_range  # Mouse controls angle
-                        
-            # Clamp angle to reasonable range
-            final_angle = pygame.math.clamp(final_angle, -89, 89)
+            final_angle = self.calculate_angle_from_mouse()
             
             # Calculate trajectory line that stops at objects or screen boundaries
             trajectory = self.calculate_trajectory_line(
@@ -454,7 +475,7 @@ class Game:
         self.current_turn = "player"
         self.active_arrows.clear()
         self.power = 50.0  # Reset to starting power
-        self.velocity = 20.0  # Reset to minimum height
+        self.velocity = 1000.0  # Reset to half the velocity range
         self.waiting_for_arrow = False  # Reset waiting state
         self.setup_entities()
     
