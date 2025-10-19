@@ -214,3 +214,46 @@ class Arrow:
         pygame.draw.line(screen, color, 
                         (self.current_x, self.current_y), 
                         (arrow_end_x, arrow_end_y), 3)
+
+class MovingWall:
+    """Represents a moving wall that creates obstacles for projectiles."""
+    
+    def __init__(self, x: int, width: int, color: Tuple[int, int, int], wall_type: str = "top"):
+        self.x = x
+        self.width = width
+        self.color = color
+        self.wall_type = wall_type  # "top" or "bottom"
+        self.gap_center = 300  # Will be updated by game
+        
+    def update(self, gap_center: float, screen_height: int):
+        """Update wall position based on gap center movement."""
+        self.gap_center = gap_center
+        
+    def get_collision_rect(self, screen_height: int) -> pygame.Rect:
+        """Get the collision rectangle for this wall."""
+        gap_height = 100  # Height of the gap between walls
+        
+        if self.wall_type == "top":
+            # Top wall extends from top of screen down to gap
+            wall_top = 0
+            wall_bottom = self.gap_center - gap_height // 2
+            return pygame.Rect(self.x, wall_top, self.width, wall_bottom - wall_top)
+        else:  # "bottom"
+            # Bottom wall extends from gap up to bottom of screen
+            wall_top = self.gap_center + gap_height // 2
+            wall_bottom = screen_height
+            return pygame.Rect(self.x, wall_top, self.width, wall_bottom - wall_top)
+    
+    def draw(self, screen: pygame.Surface) -> None:
+        """Draw the wall on screen."""
+        screen_height = screen.get_height()
+        collision_rect = self.get_collision_rect(screen_height)
+        
+        # Draw the wall
+        pygame.draw.rect(screen, self.color, collision_rect)
+        pygame.draw.rect(screen, (0, 0, 0), collision_rect, 2)
+        
+        # Add some visual detail
+        inner_rect = pygame.Rect(collision_rect.x + 5, collision_rect.y + 5, 
+                                collision_rect.width - 10, collision_rect.height - 10)
+        pygame.draw.rect(screen, (100, 100, 100), inner_rect)

@@ -1,7 +1,7 @@
 import pygame
 import math
 from typing import List, Optional
-from entities import Penguin, Crab, Fortress, Arrow
+from entities import Penguin, Crab, Fortress, Arrow, MovingWall
 from physics import Physics
 from ai import AI
 from rl_ai import RLAI
@@ -84,6 +84,20 @@ class Game:
         # Characters positioned on top of their fortresses
         self.penguin = Penguin(90, penguin_fortress_y - 30)  # On left fortress (30px above fortress top)
         self.crab = Crab(1110, crab_fortress_y - 30)  # On right fortress (30px above fortress top)
+        
+        # Moving walls that create a gap to shoot through
+        wall_width = 20
+        wall_x = self.width // 2 - wall_width // 2  # Center of screen
+        
+        # Top wall (extends from top of screen down to gap)
+        self.top_wall = MovingWall(wall_x, wall_width, (139, 69, 19), "top")
+        # Bottom wall (extends from gap up to bottom of screen)  
+        self.bottom_wall = MovingWall(wall_x, wall_width, (139, 69, 19), "bottom")
+        
+        # Gap movement parameters
+        self.gap_center = self.height // 2  # Start gap in middle of screen
+        self.gap_speed = 40.0  # pixels per second
+        self.gap_direction = 1  # 1 for down, -1 for up
     
     def handle_events(self):
         """Handle pygame events."""
@@ -203,15 +217,8 @@ class Game:
         # Start waiting for arrow to finish
         self.waiting_for_arrow = True
     
-    def update_arrows(self):
-        """Update all active arrows."""
-        # Calculate actual delta time
-        current_time = pygame.time.get_ticks() / 1000.0  # Convert to seconds
-        dt = current_time - self.last_time
-        self.last_time = current_time
-        
-        # Clamp delta time to prevent large jumps
-        dt = min(dt, 1.0 / 30.0)  # Cap at 30 FPS minimum
+    def update_arrows_with_dt(self, dt):
+        """Update all active arrows with provided delta time."""
         
         for arrow in self.active_arrows[:]:  # Copy list to avoid modification during iteration
             arrow.update(dt, self.physics)
@@ -232,9 +239,40 @@ class Game:
             else:
                 self.current_turn = "player"
     
+    def update_walls_with_dt(self, dt):
+        """Update moving walls and gap position with provided delta time."""
+        
+        # Update gap center position
+        self.gap_center += self.gap_direction * self.gap_speed * dt
+        
+        # Reverse direction when gap reaches screen boundaries
+        gap_height = 100
+        min_gap_center = gap_height // 2 + 50  # Minimum gap center (50px from top)
+        max_gap_center = self.height - gap_height // 2 - 125  # Maximum gap center (50px from bottom)
+        
+        if self.gap_center <= min_gap_center:
+            self.gap_center = min_gap_center
+            self.gap_direction = 1  # Start moving down
+        elif self.gap_center >= max_gap_center:
+            self.gap_center = max_gap_center
+            self.gap_direction = -1  # Start moving up
+        
+        # Update wall positions (walls move in unison based on gap center)
+        self.top_wall.update(self.gap_center, self.height)
+        self.bottom_wall.update(self.gap_center, self.height)
+    
     def check_arrow_collisions(self, arrow: Arrow):
         """Check if an arrow has hit any targets."""
         arrow_pos = (arrow.current_x, arrow.current_y)
+        
+        # Check wall collisions first (affects both player and AI arrows)
+        top_wall_rect = self.top_wall.get_collision_rect(self.height)
+        bottom_wall_rect = self.bottom_wall.get_collision_rect(self.height)
+        
+        if (self.physics.check_collision(arrow_pos, top_wall_rect) or 
+            self.physics.check_collision(arrow_pos, bottom_wall_rect)):
+            arrow.active = False
+            return  # Stop checking other collisions if hit wall
         
         if arrow.owner == "player":
             # Check if player arrow hit crab or crab fortress
@@ -301,6 +339,14 @@ class Game:
             
             # Check collisions and boundaries
             if x > self.width or x < 0:
+                return trajectory
+            
+            # Check collision with moving walls
+            top_wall_rect = self.top_wall.get_collision_rect(self.height)
+            bottom_wall_rect = self.bottom_wall.get_collision_rect(self.height)
+            
+            if (self.physics.check_collision((x, y), top_wall_rect) or 
+                self.physics.check_collision((x, y), bottom_wall_rect)):
                 return trajectory
             
             # Check collision with crab fortress
@@ -445,6 +491,10 @@ class Game:
         self.penguin.draw(self.screen)
         self.crab.draw(self.screen)
         
+        # Draw moving walls
+        self.top_wall.draw(self.screen)
+        self.bottom_wall.draw(self.screen)
+        
         # Draw arrows
         for arrow in self.active_arrows:
             arrow.draw(self.screen)
@@ -459,9 +509,16 @@ class Game:
         self.handle_events()
         
         if not self.game_over:
+            # Calculate delta time once for all updates
+            current_time = pygame.time.get_ticks() / 1000.0
+            dt = current_time - self.last_time
+            dt = min(dt, 1.0 / 30.0)  # Cap at 30 FPS minimum
+            self.last_time = current_time
+            
             self.update_player_input()
             self.update_ai_turn()
-            self.update_arrows()
+            self.update_arrows_with_dt(dt)
+            self.update_walls_with_dt(dt)
         
         # Handle restart
         keys = pygame.key.get_pressed()
